@@ -1,2 +1,5 @@
-# Internal tooling / infrastructure-adjacent repo -- owned by the platform pod.
-* @FieldStackHQ/platform
+# Internal tooling / infrastructure-adjacent repo.
+* @FieldStackHQ/developers
+
+# Gated paths: migrations, IaC (auto-applies), workflows and this file.
+/.github/ @FieldStackHQ/engineering-leads
