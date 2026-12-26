@@ -79,7 +79,10 @@ jobs:
               if [ -z "$EXPIRES" ] || [ "$EXPIRES_DAY" != "$EXPIRES" ]; then
                 echo "::error::Rollout flag '$FLAG' must have an 'expires' date (YYYY-MM-DD). Owner: $OWNER"
                 ERRORS=$((ERRORS + 1))
-              elif [ -z "$CREATED" ] || [ "$CREATED_DAY" != "$CREATED" ] || [[ ! "$EXPIRES" > "$CREATED" ]]; then
+              elif [ -z "$CREATED" ] || [ "$CREATED_DAY" != "$CREATED" ]; then
+                echo "::error::Rollout flag '$FLAG' must have a 'created' date (YYYY-MM-DD). Owner: $OWNER"
+                ERRORS=$((ERRORS + 1))
+              elif [[ ! "$EXPIRES" > "$CREATED" ]]; then
                 echo "::error::Rollout flag '$FLAG' expires on $EXPIRES, which is not after its created date '$CREATED'. It would be on for every client from its first deploy. Owner: $OWNER"
                 ERRORS=$((ERRORS + 1))
               elif [[ "$TODAY" > "$EXPIRES" ]]; then
