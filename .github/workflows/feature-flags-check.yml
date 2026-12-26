@@ -28,6 +28,9 @@ jobs:
         run: sudo find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
         shell: bash
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          # The rollout check compares with the base branch, HEAD^1.
+          fetch-depth: 2
 
       - name: Validate feature flag registry
         run: |
@@ -45,6 +48,17 @@ jobs:
 
           echo "## Feature Flag Validation" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          # On a pull request's merge commit HEAD^1 is the base branch. A base with no usable registry has no flags.
+          BASE=""
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            if ! git rev-parse --verify --quiet 'HEAD^1^{commit}' > /dev/null; then
+              echo "::error::Cannot read the base commit (HEAD^1) to compare rollout flags with."
+              exit 1
+            fi
+            BASE=$(git show "HEAD^1:./$REGISTRY" 2>/dev/null | jq -c '.flags | objects' 2>/dev/null || true)
+            BASE=${BASE:-"{}"}
+          fi
 
           # Parse flags from JSON
           FLAGS=$(jq -r '.flags | keys[]' "$REGISTRY")
@@ -84,6 +98,10 @@ jobs:
                 ERRORS=$((ERRORS + 1))
               elif [[ ! "$EXPIRES" > "$CREATED" ]]; then
                 echo "::error::Rollout flag '$FLAG' expires on $EXPIRES, which is not after its created date '$CREATED'. It would be on for every client from its first deploy. Owner: $OWNER"
+                ERRORS=$((ERRORS + 1))
+              elif [[ "$TODAY" > "$EXPIRES" ]] && [ -n "$BASE" ] && ! jq -e --arg f "$FLAG" --arg t "$TODAY" \
+                '.[$f] | objects | .type == "rollout" and (.expires | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") and . < $t)' <<< "$BASE" > /dev/null; then
+                echo "::error::Rollout flag '$FLAG' expires on $EXPIRES, which has already passed, so this PR would turn it on for every client at the next deploy. Set a later date. Owner: $OWNER"
                 ERRORS=$((ERRORS + 1))
               elif [[ "$TODAY" > "$EXPIRES" ]]; then
                 echo "::warning::Rollout flag '$FLAG' has been on for every client since $EXPIRES. Remove the flag and the old code path. Owner: $OWNER"
