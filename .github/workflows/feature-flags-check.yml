@@ -63,6 +63,40 @@ jobs:
               fi
             fi
 
+            # A rollout flag turns on for every client at 10:00 UTC on its date (AB#9002), so past it only cleanup is due.
+            if [ "$TYPE" = "rollout" ]; then
+              CREATED=$(jq -r ".flags[\"$FLAG\"].created // empty" "$REGISTRY")
+              if ! jq -e ".flags[\"$FLAG\"].workItem | type == \"number\" and . >= 1 and . == floor" "$REGISTRY" > /dev/null; then
+                echo "::error::Rollout flag '$FLAG' must have a 'workItem' number. Owner: $OWNER"
+                ERRORS=$((ERRORS + 1))
+              fi
+              if ! jq -e ".flags[\"$FLAG\"].default == false" "$REGISTRY" > /dev/null; then
+                echo "::error::Rollout flag '$FLAG' must have 'default': false. Owner: $OWNER"
+                ERRORS=$((ERRORS + 1))
+              fi
+              EXPIRES_DAY=$(date -d "$EXPIRES" +%Y-%m-%d 2>/dev/null || true)
+              CREATED_DAY=$(date -d "$CREATED" +%Y-%m-%d 2>/dev/null || true)
+              if [ -z "$EXPIRES" ] || [ "$EXPIRES_DAY" != "$EXPIRES" ]; then
+                echo "::error::Rollout flag '$FLAG' must have an 'expires' date (YYYY-MM-DD). Owner: $OWNER"
+                ERRORS=$((ERRORS + 1))
+              elif [ -z "$CREATED" ] || [ "$CREATED_DAY" != "$CREATED" ]; then
+                echo "::error::Rollout flag '$FLAG' must have a 'created' date (YYYY-MM-DD). Owner: $OWNER"
+                ERRORS=$((ERRORS + 1))
+              elif [[ ! "$EXPIRES" > "$CREATED" ]]; then
+                echo "::error::Rollout flag '$FLAG' expires on $EXPIRES, which is not after its created date '$CREATED'. It would be on for every client from its first deploy. Owner: $OWNER"
+                ERRORS=$((ERRORS + 1))
+              elif [[ "$TODAY" > "$EXPIRES" ]]; then
+                echo "::warning::Rollout flag '$FLAG' has been on for every client since $EXPIRES. Remove the flag and the old code path. Owner: $OWNER"
+                WARNINGS=$((WARNINGS + 1))
+              elif [ "$TODAY" = "$EXPIRES" ]; then
+                echo "::warning::Rollout flag '$FLAG' turns on for every client today at 10:00 UTC. After that only deploying a moved date turns it off. Owner: $OWNER"
+                WARNINGS=$((WARNINGS + 1))
+              elif [[ ! "$(date -d "$TODAY + $WARN_DAYS days" +%Y-%m-%d)" < "$EXPIRES" ]]; then
+                echo "::warning::Rollout flag '$FLAG' turns on for every client at 10:00 UTC on $EXPIRES. If it is not ready, move the date and deploy before then. Owner: $OWNER"
+                WARNINGS=$((WARNINGS + 1))
+              fi
+            fi
+
             if [ "$TYPE" = "permanent" ]; then
               if [ -z "$REASON" ]; then
                 echo "::warning::Flag '$FLAG' (type: permanent) should have a 'reason' explaining why it's permanent."
@@ -71,7 +105,7 @@ jobs:
             fi
 
             # Expiration check (GNU date on GitHub Actions runners)
-            if [ -n "$EXPIRES" ]; then
+            if [ -n "$EXPIRES" ] && [ "$TYPE" != "rollout" ]; then
               EXPIRES_EPOCH=$(date -d "$EXPIRES" +%s 2>/dev/null || date -jf "%Y-%m-%d" "$EXPIRES" +%s 2>/dev/null || echo "0")
               TODAY_EPOCH=$(date -d "$TODAY" +%s 2>/dev/null || date -jf "%Y-%m-%d" "$TODAY" +%s 2>/dev/null)
               WARN_EPOCH=$((EXPIRES_EPOCH - WARN_DAYS * 86400))
