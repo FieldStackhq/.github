@@ -56,8 +56,12 @@ jobs:
               echo "::error::Cannot read the base commit (HEAD^1) to compare rollout flags with."
               exit 1
             fi
-            BASE=$(git show "HEAD^1:./$REGISTRY" 2>/dev/null | jq -c '.flags | objects' 2>/dev/null || true)
-            BASE=${BASE:-"{}"}
+            if ! BASE=$(git show "HEAD^1:./$REGISTRY" 2>/dev/null | jq -c '.flags | objects' 2>/dev/null) || [ -z "$BASE" ]; then
+              REASON=$(git show "HEAD^1:./$REGISTRY" 2>&1 >/dev/null | head -n 1 || true)
+              echo "::warning::Cannot use $REGISTRY on the base branch, so no rollout flag counts as already on there: ${REASON:-it is not JSON with a 'flags' object}"
+              WARNINGS=$((WARNINGS + 1))
+              BASE="{}"
+            fi
           fi
 
           # Parse flags from JSON
